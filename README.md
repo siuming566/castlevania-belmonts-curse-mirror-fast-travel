@@ -2,6 +2,8 @@
 
 A BepInEx mod for Castlevania: Belmont's Curse that lets you fast travel from anywhere to visited Mirrors of Life, discovered points of interest (POIs), and visited ferryman rooms.
 
+**v0.4.0** updates [the original mod by Oliver Atkinson](https://github.com/olbo/castlevania-belmonts-curse-mirror-fast-travel) for game version 1.1.5 and adds travel to custom markers in explored zones. Native mirror previews remain available.
+
 **Early prototype.** Uses exploration in your existing save; no need to rediscover destinations after installing. Version 0.3.0 adds POI and ferryman travel, plus standalone downloads with BepInEx included.
 
 Version 0.3.1 fixes ferryman selection, shows the destination and area in confirmation titles, and keeps the confirmation question on one line.
@@ -10,7 +12,7 @@ Version 0.3.2 adds precautionary transition fixes and diagnostics for intermitte
 
 ## Install
 
-Download one ZIP from [Releases](https://github.com/ollieatkinson/castlevania-belmonts-curse-mirror-fast-travel/releases):
+Download one ZIP from [Releases](https://github.com/siuming566/castlevania-belmonts-curse-mirror-fast-travel/releases):
 
 - **`.standalone.zip`** includes BepInEx 6.0.788 for Unity IL2CPP, Windows x64. Use this for a fresh install.
 - **`.zip`** contains only the mod. Use this if BepInEx is already installed.
@@ -25,7 +27,13 @@ On Linux/Proton, add `WINEDLLOVERRIDES="winhttp=n,b" %command%` to the game's St
 
 During normal gameplay, open the **area map** from anywhere and select a visited mirror, discovered POI, or the door icon for a visited ferryman room. Use the map's normal interact button when **Travel** appears, then confirm in the game's popup. Cancelling leaves you on the map.
 
-POIs are the game's named landmarks in rooms you have visited. For POIs and ferryman rooms, the mod looks for a clear standing position on solid ground near the destination. If it cannot find one, it returns you to your saved mirror. Custom map markers and the last death location are not travel destinations.
+POIs are the game's named landmarks in rooms you have visited. For POIs and ferryman rooms, the mod looks for a clear standing position on solid ground near the destination. If it cannot find one, it returns you to your saved mirror. The last death location is not a travel destination.
+
+### Custom markers
+
+Place a marker near solid ground in an area you have entered. Select it and press the normal interact button (A by default) to confirm travel. **Travel** replaces **Modify** only when the map and your save identify the specific zone as explored. Visiting another part of the same room is insufficient.
+
+The mod checks for clear ground inside that zone after loading. Poorly positioned markers can still cause a failed load or hang. Back up your save before testing. The mod uses the normal game save system and does not create backup copies.
 
 The mod reads exploration from the current save and finds the mirror, landmark, or ferryman in the destination room. It uses the game's saving and level-loading code for travel. It does not unlock undiscovered destinations or change game files.
 
