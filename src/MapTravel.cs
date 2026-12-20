@@ -292,18 +292,18 @@ internal static class SelectVisitedMirrors
 {
     private static void Postfix(LevelMapSavePointItem __instance)
     {
-        try { __instance.selectableItem = MirrorTravel.WasVisited(__instance.itemWorldRoomId); }
+        try { __instance.selectableItem |= MirrorTravel.WasVisited(__instance.itemWorldRoomId); }
         catch (Exception e) { Plugin.Logger.LogError($"Could not enable mirror selection: {e}"); }
     }
 }
 
-// HasUsedSavePoint and IsSelectableInternal share the same native function.
-[HarmonyPatch(typeof(LevelMapSavePointItem), nameof(LevelMapSavePointItem.HasUsedSavePoint))]
+// Preserve native selection and leave the save-use query untouched.
+[HarmonyPatch(typeof(LevelMapSavePointItem), nameof(LevelMapSavePointItem.IsSelectableInternal))]
 internal static class AllowVisitedMirrorSelection
 {
     private static void Postfix(LevelMapSavePointItem __instance, ref bool __result)
     {
-        try { __result = MirrorTravel.WasVisited(__instance.itemWorldRoomId); }
+        try { __result |= MirrorTravel.WasVisited(__instance.itemWorldRoomId); }
         catch (Exception e) { Plugin.Logger.LogError($"Could not check visited mirror: {e}"); }
     }
 }
