@@ -8,9 +8,9 @@ using UnityEngine;
 
 namespace MirrorFastTravel;
 
-internal sealed record TravelDestination(string RoomId, string LevelGuid, string Label, Vector3 RoomCenter,
+internal sealed record TravelDestination(string RoomId, string LevelGuid, string Label, Vector3 StreamingPosition,
     string? LandmarkGuid = null, bool IsFerryman = false,
-    string? FerrymanEntranceRoomId = null, int FerrymanEntranceDoorId = 0);
+    string? FerrymanEntranceRoomId = null, int FerrymanEntranceDoorId = 0, MarkerZone? Marker = null);
 
 internal sealed class MirrorTravel
 {
@@ -74,10 +74,46 @@ internal sealed class MirrorTravel
             && explorer.EnteredZDoor(entranceRoomId, entranceDoorId);
     }
 
+    private static bool WasEntered(MarkerZone marker)
+    {
+        var explorer = MainCharacterSingleton.GetComponent<ExplorerComponent>();
+        return explorer && explorer.EnteredExplorationZone(marker.RoomId, marker.ZoneId);
+    }
+
+    private static TravelDestination? FindMarker(LevelMapItemMarker marker)
+    {
+        var data = marker.markerData;
+        var model = marker.context?.fowModel;
+        var level = marker.context?.level;
+        if (data == null || model == null || !level) return null;
+        var point = data.position;
+        if (!float.IsFinite(point.x) || !float.IsFinite(point.y)
+            || !model.TryGetZoneStateAtPosition(point, out var zone, false) || zone == null
+            || !marker.navigationZone || zone.navigationZone != marker.navigationZone
+            || string.IsNullOrEmpty(zone.roomId)) return null;
+
+        var target = new MarkerZone(zone.roomId, zone.zoneId);
+        if (!MarkerZone.CanTravel(zone.entered, WasEntered(target))) return null;
+        var manager = LevelManager.Get();
+        if (!manager || !manager.worldDataDictionary.TryGetItem(level, out var reference)) return null;
+        var world = ResourceManager.LoadAssetByRef<WorldData>(ResourceContext.UI_GAMEMENU, reference);
+        if (!world) return null;
+        foreach (var room in world.GetRooms())
+        {
+            if (room.id != target.RoomId) continue;
+            var position = new Vector3(point.x, point.y, RoomDesignerExtensions.GetRoomCenterPosition(room).z);
+            return new TravelDestination(room.id, level!.guid, GetRoomLabel(world, level, room, "Map marker"),
+                position, Marker: target);
+        }
+        return null;
+    }
+
     internal TravelDestination? FindDestination(LevelMapItem? item)
     {
         if (!item || pending != null || returnToSave || !TryGetPlayer(out _)) return null;
-        var door = item!.TryCast<LevelMapZDoorItem>();
+        var marker = item!.TryCast<LevelMapItemMarker>();
+        if (marker) return FindMarker(marker!);
+        var door = item.TryCast<LevelMapZDoorItem>();
         var landmark = item.TryCast<LevelMapLandmark>();
         if (!door && !item.TryCast<LevelMapSavePointItem>() && !landmark) return null;
         var roomId = door ? door!.linkedWorldRoomUniqueID : item.itemWorldRoomId;
@@ -140,7 +176,8 @@ internal sealed class MirrorTravel
         if (pending != null || returnToSave || !TryGetPlayer(out var player) || !GameStateManager.GetInstance().IsGameplayState())
             throw new InvalidOperationException("Travel is only available during normal gameplay.");
         var level = FindLevel(destination.LevelGuid);
-        var discovered = destination.IsFerryman
+        var discovered = destination.Marker is MarkerZone marker ? WasEntered(marker)
+            : destination.IsFerryman
             ? WasFerrymanVisited(destination.RoomId, destination.FerrymanEntranceRoomId, destination.FerrymanEntranceDoorId)
             : destination.LandmarkGuid == null ? WasVisited(destination.RoomId)
             : WasRoomVisited(destination.RoomId) && WasLandmarkDiscovered(destination.LandmarkGuid);
@@ -157,8 +194,8 @@ internal sealed class MirrorTravel
         {
             // Acquire ownership before calling native code so failure can also clean up.
             ownsForcePosition = true;
-            spawn.SetForcePosition(destination.RoomCenter, null);
-            Plugin.Logger.LogInfo($"Travel requested: destination={destination.RoomId}, level={destination.LevelGuid}, streamingPosition={destination.RoomCenter}");
+            spawn.SetForcePosition(destination.StreamingPosition, null);
+            Plugin.Logger.LogInfo($"Travel requested: destination={destination.RoomId}, level={destination.LevelGuid}, streamingPosition={destination.StreamingPosition}");
             TravelDiagnostics.Snapshot("travel-request");
             if (!LevelManager.Get().TryLoadLevelState(level, MainGameLoadingType.FastTravel, null))
                 throw new InvalidOperationException("The game refused the level transition.");
@@ -185,7 +222,7 @@ internal sealed class MirrorTravel
             ReleaseForcePosition("different level initialized");
             return;
         }
-        spawn.SetForcePosition(pending.RoomCenter, null);
+        spawn.SetForcePosition(pending.StreamingPosition, null);
     }
 
     internal void PlaceAtDestination(RoomManagerSystem manager, RoomStreamingHandle handle, ref RoomChunkID chunk)
@@ -195,7 +232,14 @@ internal sealed class MirrorTravel
             throw new InvalidOperationException("The loaded room does not match the selected destination.");
         var player = MainCharacterSingleton.GetEntity();
         Vector3 position;
-        if (pending.IsFerryman)
+        if (pending.Marker is MarkerZone marker)
+        {
+            var zones = handle.roomInstance.GetComponentsInChildren<ExplorationZone>(true);
+            var zone = zones.FirstOrDefault(z => z && marker.Matches(handle.worldRoomData.id, z.zoneId));
+            if (!zone || !TryFindStandingPosition(player, pending.StreamingPosition, out position, zone))
+                throw new InvalidOperationException("No clear landing in the selected exploration zone.");
+        }
+        else if (pending.IsFerryman)
         {
             position = FindFerrymanArrival(handle, player);
         }
@@ -243,7 +287,7 @@ internal sealed class MirrorTravel
         throw new InvalidOperationException($"No clear standing position found near the ferryman in {handle.worldRoomData.id}.");
     }
 
-    private static bool TryFindStandingPosition(Entity player, Vector3 anchor, out Vector3 position)
+    private static bool TryFindStandingPosition(Entity player, Vector3 anchor, out Vector3 position, ExplorationZone? zone = null)
     {
         var motor = MainCharacterSingleton.GetComponent<CharacterMotor>();
         if (!motor) throw new InvalidOperationException("The player's character motor is unavailable.");
@@ -258,6 +302,7 @@ internal sealed class MirrorTravel
             motor.ProbeGround(ref position, player.transform.rotation, 12f, ref ground);
             if (!ground.isStableOnGround || !ground.groundCollider) continue;
             position.y += 0.05f;
+            if (zone != null && !zone.IsPointInsideShapes(new Vector2(position.x, position.y))) continue;
             if (motor.CharacterCollisionsOverlap(position, player.transform.rotation, new Collider[16], 0f, false) == 0)
                 return true;
         }

@@ -36,3 +36,13 @@ gate.Reset();
 Check(false, gate.CanStart(true, 50f, 500), "next destination starts fresh");
 
 Console.WriteLine("Travel start gate: 16 checks passed.");
+
+var target = new MarkerZone("hall", 3);
+Check(true, MarkerZone.CanTravel(true, true), "entered zone");
+Check(false, MarkerZone.CanTravel(true, false), "visible without save record");
+Check(false, MarkerZone.CanTravel(false, true), "unexplored on map");
+Check(false, MarkerZone.CanTravel(false, false), "unexplored in both");
+Check(true, target.Matches("hall", 3), "selected zone");
+Check(false, target.Matches("hall", 4), "adjacent zone");
+Check(false, target.Matches("tower", 3), "same zone ID in another room");
+Console.WriteLine("Marker zones: 7 checks passed.");
